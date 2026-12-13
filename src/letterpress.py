@@ -100,7 +100,7 @@ def main():
     parser = argparse.ArgumentParser(prog='letterpress', description='Print and scan a PDF locally. The original is never replaced.')
     parser.add_argument('input', nargs='?', type=Path, help='source PDF (omit for guided mode)')
     parser.add_argument('-o', '--output', type=Path, help='new PDF (default: INPUT-letterpress.pdf)')
-    parser.add_argument('--version', action='version', version='Letterpress 1.0.0')
+    parser.add_argument('--version', action='version', version='Letterpress 1.0.1')
     args = parser.parse_args()
     try:
         if args.input is None:

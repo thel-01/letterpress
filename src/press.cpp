@@ -203,7 +203,7 @@ struct Transfer {
     }
 };
 
-void print(const vector<Byte> &ink,Byte *out,int w,int h,Random &r,float gain,int page){
+void print(const vector<Byte> &ink,Byte *out,int w,int h,Random &r,float gain,int page,const Sheet &sheet,float dpi){
     Transfer paper(ink,w,h,page);
     vector<Byte> tones(w*h), blur(w*h), peak(w*h), floor(w*h);
     // Separable lens and local limits. 7 taps, sigma about 1.5 sensor cells.
@@ -300,18 +300,40 @@ void print(const vector<Byte> &ink,Byte *out,int w,int h,Random &r,float gain,in
                       max(ink[i-6*w-6],ink[i+6*w+6]),max(ink[i-6*w+6],ink[i+6*w-6])});
         if(t-base>65) tones[i]=Byte(min(255,t+int(.73f*(t-base))));
     }
-    screen(out,w,h,2,0,w,r,[&](int x,int y){
-        int i=y*w+x;
-        if(x+1>=w || y+1>=h) return 0.f;
-        int a=tones[i],b=tones[i+1],c=tones[i+w],d=tones[i+w+1];
-        if(!(a|b|c|d)) return 0.f;
-        if(!a || !b || !c || !d){
-            for(int k:{i,i+1,i+w,i+w+1}) if(tones[k]>255*r.unit()) out[k]=0;
-            return 0.f;
+    // A single ink screen in the coordinate system of the unwarped sheet.
+    // Rank the periodic spot function to give uniform area increments.
+    constexpr int n=128;
+    auto spot=[](float x,float y){
+        return cosf(6.2831853f*x)+cosf(6.2831853f*y);
+    };
+    static const auto ranks=[spot]{
+        vector<float> values(n*n);
+        for(int i=0;i<n*n;i++) values[i]=spot((i%n+.5f)/n,(i/n+.5f)/n);
+        sort(values.begin(),values.end());
+        return values;
+    }();
+    // Rotate 45 degrees and keep the pitch physical on downscaled pages.
+    constexpr float linesPerInch=75.f;
+    const float f=linesPerInch*.70710678f/dpi;
+    for(int y=0;y<h;y++){
+        Vec a=sheet.inverse(.5f,y+.5f);
+        for(int x=0;x<w;){
+            int len=min(32,w-x);
+            auto b=sheet.inverse(x+len+.5f,y+.5f);
+            for(int k=0;k<len;k++,x++){
+                int i=y*w+x;
+                if(!tones[i]) continue;
+                float u=a.x+(b.x-a.x)*k/len+.72f*paper.tooth.at(x,y);
+                float v=a.y+(b.y-a.y)*k/len+.62f*paper.fibre.at(x,y);
+                float t=tones[i]/255.f;
+                // Vary dot gain with local paper contact.
+                t+=t*(1-t)*(.10f+.23f*paper.contact.at(x,y));
+                int rank=clamp(int(t*n*n),0,n*n-1);
+                if(spot((u+v)*f,(u-v)*f)<=ranks[rank]) out[i]=0;
+            }
+            a=b;
         }
-        float t=(a+b+c+d)/1020.f;
-        return clamp(t*(1+.18f*r.noise()+.10f*(1-t)),0.f,1.f);
-    });
+    }
 }
 }
 extern "C" void point(int page,float w,float h,float *xy){
@@ -319,15 +341,15 @@ extern "C" void point(int page,float w,float h,float *xy){
     xy[0]=p.x; xy[1]=p.y;
 }
 extern "C" int scan(const Byte *source,int stride,int sw,int sh,Byte *dest,
-                    int w,int h,int page,float gain){
-    if(!source || !dest || sw<3 || sh<3 || stride<sw || w<7 || h<7) return 1;
+                    int w,int h,int page,float gain,float dpi){
+    if(!(dpi>0) || !source || !dest || sw<3 || sh<3 || stride<sw || w<7 || h<7) return 1;
     try {
         Sheet sheet(w,h,page);
         Random r{0xf3f61953u+uint32_t(page)*0x16fb2ad5u};
         vector<Byte> ink(w*h);
         expose(sheet,source,stride,sw,sh,ink.data(),w,h,page);
         if(dryInk) lift(ink.data(),ink.data(),w,h,page,false);
-        print(ink,dest,w,h,r,gain,page);
+        print(ink,dest,w,h,r,gain,page,sheet,dpi);
         if(lateLoss) lift(dest,ink.data(),w,h,page,true);
         Random gutter{0x83451cbdu+uint32_t(page)*0x16fb2ad5u};
         shadow(sheet,dest,w,h,gutter);

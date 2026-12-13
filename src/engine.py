@@ -4,7 +4,7 @@ from PIL import Image
 
 lib = c.CDLL(str(Path(__file__).with_name('press.dylib')))
 lib.scan.argtypes = [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_void_p,
-                     c.c_int, c.c_int, c.c_int, c.c_float]
+                     c.c_int, c.c_int, c.c_int, c.c_float, c.c_float]
 lib.scan.restype = c.c_int
 lib.point.argtypes = [c.c_int, c.c_float, c.c_float, c.POINTER(c.c_float)]
 lib.point.restype = None
@@ -26,7 +26,7 @@ def render(page, number, *, gain=.365, dpi=432):
         w,h = source.width//2, source.height//2
         output = (c.c_ubyte*(w*h))()
         status = lib.scan(source.buffer,source.stride,source.width,source.height,
-                          output,w,h,number,gain)
+                          output,w,h,number,gain,scale*72)
         if status:
             raise ValueError('Page dimensions unsupported or not enough memory')
         return Image.frombytes('L',(w,h),bytes(output))

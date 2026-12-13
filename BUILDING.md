@@ -9,6 +9,7 @@ Use an Apple Silicon Mac with the Xcode Command Line Tools and the universal2 in
 .venv/bin/python tests/edges.py
 .venv/bin/python tests/errors.py
 .venv/bin/python tests/forms.py
+.venv/bin/python tests/halftone.py
 ./release.sh
 ```
 
